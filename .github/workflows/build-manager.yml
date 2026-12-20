@@ -1,0 +1,97 @@
+name: Build Manager APK
+
+# GitHub-hosted replacement for the Forgejo pipeline in `manager.yml`
+# (disabled here). It builds the SukiSU Nova manager APK from source using the
+# prebuilt `ksud` binaries from the upstream SukiSU-Nova release, so the Rust
+# daemon and the kernel module do not have to be compiled.
+#
+# The Android SDK, build-tools 37.0.0 and NDK 30.0.16248370 are downloaded by
+# AGP itself (the ubuntu-latest image already accepts the SDK licences), the
+# same way the upstream GitHub-hosted manager build works.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ksud_release:
+        description: Upstream SukiSU-Nova release tag that provides the ksud binaries
+        required: false
+        default: v3.0.0
+        type: string
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'manager/**'
+      - '.github/workflows/build-manager.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-manager:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./manager
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      # The manager embeds one `ksud` per ABI as libksud.so. Those binaries are
+      # published on the upstream release, so no Rust cross-build is required.
+      - name: Fetch prebuilt ksud binaries
+        working-directory: ${{ github.workspace }}
+        env:
+          KSUD_RELEASE: ${{ inputs.ksud_release || 'v3.0.0' }}
+        run: |
+          set -eux
+          base="https://github.com/SukiSU-Nova/SukiSU-Nova/releases/download/${KSUD_RELEASE}"
+          fetch() {
+            asset="$1"
+            abi="$2"
+            out="manager/app/src/main/jniLibs/${abi}"
+            mkdir -p "$out"
+            curl -fL --retry 3 --retry-delay 5 -o "$out/libksud.so" "$base/${asset}"
+            test -s "$out/libksud.so"
+            chmod +x "$out/libksud.so"
+          }
+          fetch ksud-aarch64-linux-android   arm64-v8a
+          fetch ksud-armv7-linux-androideabi armeabi-v7a
+          fetch ksud-x86_64-linux-android    x86_64
+          fetch ksud-riscv64-linux-android   riscv64
+          find manager/app/src/main/jniLibs -type f -name libksud.so -exec ls -l {} +
+
+      # The release build is signed with the keystore committed next to this
+      # workflow (private repository). An absolute path keeps the apksign
+      # plugin independent of its working directory.
+      - name: Configure signing
+        run: |
+          set -eux
+          {
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/manager/key.jks"
+            echo "KEYSTORE_PASSWORD=sukisu-nova"
+            echo "KEY_ALIAS=sukisu"
+            echo "KEY_PASSWORD=sukisu-nova"
+          } >> gradle.properties
+
+      - name: Build release APK
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Show the built APK
+        run: ls -l app/build/outputs/apk/release/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: SukiSU-Nova-manager
+          path: manager/app/build/outputs/apk/release/*.apk
