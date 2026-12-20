@@ -71,21 +71,23 @@ jobs:
           fetch ksud-riscv64-linux-android   riscv64
           find manager/app/src/main/jniLibs -type f -name libksud.so -exec ls -l {} +
 
-      # The release build is signed with the keystore committed next to this
-      # workflow (private repository). An absolute path keeps the apksign
-      # plugin independent of its working directory.
+      # The release build is signed with the public rsuntk/KernelSU
+      # `manager/dummy.keystore`. rsuntk-lineage kernels accept this key in
+      # `kernel/manager/apk_sign.c`, so the APK is recognised as a manager.
+      # The manager package must match the kernel's KSU_PACKAGE_NAME
+      # (`me.weishu.kernelsu`), otherwise it is never crowned.
       - name: Configure signing
         run: |
           set -eux
           {
-            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/manager/key.jks"
-            echo "KEYSTORE_PASSWORD=sukisu-nova"
-            echo "KEY_ALIAS=sukisu"
-            echo "KEY_PASSWORD=sukisu-nova"
+            echo "KEYSTORE_FILE=$GITHUB_WORKSPACE/manager/dummy.keystore"
+            echo "KEYSTORE_PASSWORD=password"
+            echo "KEY_ALIAS=alias"
+            echo "KEY_PASSWORD=password"
           } >> gradle.properties
 
       - name: Build release APK
-        run: ./gradlew --no-daemon assembleRelease
+        run: ./gradlew --no-daemon assembleRelease -PKSU_PACKAGE_NAME=me.weishu.kernelsu -PKSU_NAME=KernelSU
 
       - name: Show the built APK
         run: ls -l app/build/outputs/apk/release/
