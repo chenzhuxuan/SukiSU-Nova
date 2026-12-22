@@ -2,8 +2,9 @@ name: Build Manager APK
 
 # GitHub-hosted replacement for the Forgejo pipeline in `manager.yml`
 # (disabled here). It builds the SukiSU Nova manager APK from source using the
-# prebuilt `ksud` binaries from the upstream SukiSU-Nova release, so the Rust
-# daemon and the kernel module do not have to be compiled.
+# prebuilt `ksud` binaries from the upstream SukiSU-Nova release, plus the
+# legacy KernelSU v3.0.0 ksud binaries used when the running kernel has no
+# UAPI version field.
 #
 # The Android SDK, build-tools 37.0.0 and NDK 30.0.16248370 are downloaded by
 # AGP itself (the ubuntu-latest image already accepts the SDK licences), the
@@ -21,6 +22,7 @@ on:
     branches: [ main, master ]
     paths:
       - 'manager/**'
+      - 'vendor/legacy-ksud/**'
       - '.github/workflows/build-manager.yml'
 
 permissions:
@@ -71,6 +73,26 @@ jobs:
           fetch ksud-riscv64-linux-android   riscv64
           find manager/app/src/main/jniLibs -type f -name libksud.so -exec ls -l {} +
 
+      # KernelSU v3.0.0 legacy kernels report UAPI version 0 and need the
+      # matching legacy ksud. The manager selects this binary at runtime when
+      # the kernel has no UAPI version field.
+      - name: Install legacy KernelSU v3.0.0 ksud binaries
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eux
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            src="vendor/legacy-ksud/${abi}/libksud_legacy.so"
+            dst="manager/app/src/main/jniLibs/${abi}"
+            test -s "$src"
+            mkdir -p "$dst"
+            cp -f "$src" "$dst/libksud_legacy.so"
+            chmod +x "$dst/libksud_legacy.so"
+          done
+          cp -f vendor/legacy-ksud/arm64-v8a/libmagiskboot.so \
+            manager/app/src/main/jniLibs/arm64-v8a/libmagiskboot.so
+          chmod +x manager/app/src/main/jniLibs/arm64-v8a/libmagiskboot.so
+          find manager/app/src/main/jniLibs -type f -name 'libksud_legacy.so' -exec ls -l {} +
+
       # The release build is signed with the public rsuntk/KernelSU
       # `manager/dummy.keystore`. rsuntk-lineage kernels accept this key in
       # `kernel/manager/apk_sign.c`, so the APK is recognised as a manager.
@@ -87,7 +109,7 @@ jobs:
           } >> gradle.properties
 
       - name: Build release APK
-        run: ./gradlew --no-daemon assembleRelease -PKSU_PACKAGE_NAME=me.weishu.kernelsu -PKSU_NAME=KernelSU
+        run: ./gradlew --no-daemon assembleRelease -PKSU_PACKAGE_NAME=me.weishu.kernelsu -PKSU_NAME="SukiSU Nova"
 
       - name: Show the built APK
         run: ls -l app/build/outputs/apk/release/

@@ -48,6 +48,10 @@ bool set_kernel_umount_enabled(bool enabled);
 
 bool is_kernel_umount_enabled();
 
+// Legacy KernelSU v3.0.0 feature ID 2 (enhanced security)
+bool set_enhanced_security_enabled(bool enabled);
+bool is_enhanced_security_enabled();
+
 // SELinux hide
 int set_selinux_hide_enabled(bool enabled);
 
@@ -77,6 +81,7 @@ int dynamic_manager_get(struct ksu_manager_cmd *cmd);
 int dynamic_manager_set(struct ksu_manager_cmd *cmd);
 
 bool get_allow_list(struct ksu_new_get_allow_list_cmd *);
+bool get_legacy_allow_list(struct ksu_get_allow_list_cmd *);
 
 bool get_full_version(char* buff);
 bool get_hook_type(char *buff);

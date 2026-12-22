@@ -109,6 +109,14 @@ object Natives {
     external fun setKernelUmountEnabled(enabled: Boolean): Boolean
 
     /**
+     * Legacy KernelSU (UAPI 0) exposed feature ID 2 as "enhanced security".
+     * SukiSU reassigned ID 2 to SULog, so these calls are only valid when
+     * [isLegacyKernel] is true.
+     */
+    external fun isEnhancedSecurityEnabled(): Boolean
+    external fun setEnhancedSecurityEnabled(enabled: Boolean): Boolean
+
+    /**
      * SELinux hide can be disabled temporarily.
      *  0: disabled
      *  1: enabled
@@ -166,6 +174,15 @@ object Natives {
         external get
 
     /**
+     * KernelSU v3.0.0 legacy kernels do not have the UAPI version field, so
+     * the native bridge reports 0. Such kernels still provide the core
+     * supercalls the manager needs (allowlist, app profiles, modules and
+     * features), but none of the SukiSU-only extensions.
+     */
+    val isLegacyKernel: Boolean
+        get() = isManager && kernelUAPIVersion == 0
+
+    /**
      * Root through some other means, no SukiSU kernel. Kernel calls just return defaults here,
      * so the pages can be opened and browsed.
      */
@@ -174,7 +191,7 @@ object Natives {
     fun isFullFeatured(): Boolean {
         val kernelFullVersion = getFullVersion()
         return (kernelFullVersion != null && isVersionLessThan(kernelFullVersion, MINIMAL_SUPPORTED_KERNEL_FULL)) ||
-                isManager && kernelUAPIVersion == managerUAPIVersion && rootAvailable() ||
+                (isManager && (kernelUAPIVersion == 0 || kernelUAPIVersion == managerUAPIVersion) && rootAvailable()) ||
                 isPreviewMode()
     }
 

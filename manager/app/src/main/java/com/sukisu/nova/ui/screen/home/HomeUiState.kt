@@ -150,8 +150,12 @@ data class HomeUiState(
             else -> ""
         }
 
+    val workingVersionLabel: String
+        get() = if (kernelUAPIVersion == 0) "${ksuVersion}" else "${ksuVersion}-${kernelUAPIVersion}"
+
     val isVersionMismatch: Boolean
-        get() = isManager && (kernelUAPIVersion != managerUAPIVersion || ksuVersion?.toUInt()?.toLong() != currentManagerVersionCode)
+        get() = isManager && kernelUAPIVersion != null && kernelUAPIVersion != 0 &&
+                (kernelUAPIVersion != managerUAPIVersion || ksuVersion?.toUInt()?.toLong() != currentManagerVersionCode)
 
     val showVersionMismatchWarning: Boolean
         get() = isVersionMismatch && isVersionSpoofSupported && isVersionSpoofed &&

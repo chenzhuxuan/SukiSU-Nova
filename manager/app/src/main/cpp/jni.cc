@@ -41,8 +41,17 @@ Java_com_sukisu_nova_Natives_getSuperuserCount(JNIEnv *env, jobject) {
     struct ksu_new_get_allow_list_cmd cmd = {
         .count = 0
     };
-    bool result = get_allow_list(&cmd);
-    return result ? cmd.total_count : 0;
+    if (get_allow_list(&cmd)) {
+        return static_cast<jint>(cmd.total_count);
+    }
+
+    // KernelSU v3.0.0 legacy kernels only implement the old allowlist ioctl.
+    struct ksu_get_allow_list_cmd legacy = {};
+    legacy.allow = 1;
+    if (get_legacy_allow_list(&legacy)) {
+        return static_cast<jint>(legacy.count);
+    }
+    return 0;
 }
 
 extern "C"
@@ -355,6 +364,18 @@ Java_com_sukisu_nova_Natives_setKernelUmountEnabled(JNIEnv *env, jobject thiz, j
 
 extern "C"
 JNIEXPORT jboolean JNICALL
+Java_com_sukisu_nova_Natives_isEnhancedSecurityEnabled(JNIEnv *env, jobject thiz) {
+    return is_enhanced_security_enabled();
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_sukisu_nova_Natives_setEnhancedSecurityEnabled(JNIEnv *env, jobject thiz, jboolean enabled) {
+    return set_enhanced_security_enabled(enabled);
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
 Java_com_sukisu_nova_Natives_isSelinuxHideEnabled(JNIEnv *env, jobject thiz) {
     return is_selinux_hide_enabled();
 }
@@ -464,5 +485,7 @@ Java_com_sukisu_nova_Natives_getHookType(JNIEnv *env, jobject) {
     if (get_hook_type(hook_type)) {
         return env->NewStringUTF(hook_type);
     }
-    return nullptr;
+    // Kotlin declares this as a non-null String; legacy kernels do not
+    // implement KSU_IOCTL_HOOK_TYPE.
+    return env->NewStringUTF("");
 }

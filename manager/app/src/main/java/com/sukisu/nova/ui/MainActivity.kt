@@ -220,7 +220,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val isManager = Natives.isManager
-        if (isManager && Natives.kernelUAPIVersion == Natives.managerUAPIVersion) install()
+        if (isManager && (Natives.kernelUAPIVersion == Natives.managerUAPIVersion || Natives.kernelUAPIVersion == 0)) install()
 
         if (savedInstanceState == null) intent?.let { intentChannel.trySend(it) }
 

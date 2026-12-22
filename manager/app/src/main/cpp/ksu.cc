@@ -20,6 +20,10 @@
 
 static int fd = -1;
 
+// KernelSU v3.0.0 used feature ID 2 for enhanced security. SukiSU later
+// reassigned ID 2 to SULog, so only call this when the kernel reports UAPI 0.
+static constexpr uint32_t KSU_FEATURE_ENHANCED_SECURITY_LEGACY = 2;
+
 static inline int scan_driver_fd() {
     const char *kName = "[ksu_driver]";
     DIR *dir = opendir("/proc/self/fd");
@@ -103,6 +107,10 @@ uint32_t get_version() {
 
 bool get_allow_list(struct ksu_new_get_allow_list_cmd *cmd) {
     return ksuctl(KSU_IOCTL_NEW_GET_ALLOW_LIST, cmd) == 0;
+}
+
+bool get_legacy_allow_list(struct ksu_get_allow_list_cmd *cmd) {
+    return ksuctl(KSU_IOCTL_GET_ALLOW_LIST, cmd) == 0;
 }
 
 int get_uid_policy_snapshot(struct ksu_get_uid_policy_snapshot_cmd *cmd) {
@@ -223,6 +231,22 @@ bool is_kernel_umount_enabled() {
     uint64_t value = 0;
     bool supported = false;
     if (!get_feature(KSU_FEATURE_KERNEL_UMOUNT, &value, &supported)) {
+        return false;
+    }
+    if (!supported) {
+        return false;
+    }
+    return value != 0;
+}
+
+bool set_enhanced_security_enabled(bool enabled) {
+    return set_feature(KSU_FEATURE_ENHANCED_SECURITY_LEGACY, enabled ? 1 : 0);
+}
+
+bool is_enhanced_security_enabled() {
+    uint64_t value = 0;
+    bool supported = false;
+    if (!get_feature(KSU_FEATURE_ENHANCED_SECURITY_LEGACY, &value, &supported)) {
         return false;
     }
     if (!supported) {

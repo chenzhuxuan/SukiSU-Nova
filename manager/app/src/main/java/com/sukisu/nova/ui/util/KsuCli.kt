@@ -46,8 +46,17 @@ import java.util.zip.ZipFile
  */
 private const val TAG = "KsuCli"
 
+private fun isLegacyKernelUapi(): Boolean =
+    runCatching { Natives.kernelUAPIVersion == 0 }.getOrDefault(false)
+
 fun getKsuDaemonPath(): String {
-    return ksuApp.applicationInfo.nativeLibraryDir + File.separator + "libksud.so"
+    val nativeDir = ksuApp.applicationInfo.nativeLibraryDir
+    val legacy = File(nativeDir, "libksud_legacy.so")
+    return if (isLegacyKernelUapi() && legacy.exists()) {
+        legacy.absolutePath
+    } else {
+        File(nativeDir, "libksud.so").absolutePath
+    }
 }
 
 // Single-quote a value for safe interpolation
@@ -127,7 +136,14 @@ suspend fun getFeatureStatus(feature: String): String = withContext(Dispatchers.
     val shell = getRootShell()
     val out = shell.newJob()
         .add("${getKsuDaemonPath()} feature check $feature").to(ArrayList<String>(), null).exec().out
-    out.firstOrNull()?.trim().orEmpty()
+    val status = out.firstOrNull()?.trim().orEmpty()
+    // Legacy ksud writes an error to stderr for feature names it does not know
+    // (for example SukiSU-only features on a KernelSU v3.0.0 kernel).
+    if (status == "supported" || status == "unsupported" || status == "managed" || status == "forced") {
+        status
+    } else {
+        "unsupported"
+    }
 }
 
 suspend fun getFeaturePersistValue(feature: String): Long? = readFeatureValue("--config $feature")
@@ -145,8 +161,23 @@ private suspend fun readFeatureValue(args: String): Long? = withContext(Dispatch
 
 fun install() {
     val start = SystemClock.elapsedRealtime()
-    val libadbroot = File(ksuApp.applicationInfo.nativeLibraryDir, "libadbroot.so").absolutePath
-    val result = execKsud("install --libadbroot $libadbroot --data-path ${ksuApp.applicationInfo.deviceProtectedDataDir}", true)
+    val nativeDir = ksuApp.applicationInfo.nativeLibraryDir
+    val result = if (isLegacyKernelUapi()) {
+        // KernelSU v3.0.0 ksud only understands the original install arguments.
+        val magiskboot = File(nativeDir, "libmagiskboot.so")
+        val args = if (magiskboot.exists()) {
+            "install --magiskboot ${magiskboot.absolutePath}"
+        } else {
+            "install"
+        }
+        execKsud(args, true)
+    } else {
+        val libadbroot = File(nativeDir, "libadbroot.so").absolutePath
+        execKsud(
+            "install --libadbroot $libadbroot --data-path ${ksuApp.applicationInfo.deviceProtectedDataDir}",
+            true
+        )
+    }
     Log.w(TAG, "install result: $result, cost: ${SystemClock.elapsedRealtime() - start}ms")
 }
 

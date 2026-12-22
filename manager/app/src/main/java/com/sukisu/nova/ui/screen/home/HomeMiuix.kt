@@ -610,7 +610,7 @@ private fun ActiveStatusCard(
                         Text(
                             text = stringResource(
                                 R.string.home_working_version,
-                                "${state.ksuVersion}-${state.kernelUAPIVersion}"
+                                state.workingVersionLabel
                             ),
                             fontSize = 14.sp,
                             fontFamily = FontFamily.Monospace,

@@ -518,7 +518,7 @@ private fun ActiveStatusCard(
                             fontWeight = FontWeight.Black,
                         )
                         Text(
-                            text = stringResource(R.string.home_working_version, "${state.ksuVersion}-${state.kernelUAPIVersion}"),
+                            text = stringResource(R.string.home_working_version, state.workingVersionLabel),
                             style = MaterialTheme.typography.bodyMedium,
                             fontFamily = FontFamily.Monospace,
                         )
