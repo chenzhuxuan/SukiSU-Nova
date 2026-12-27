@@ -376,21 +376,21 @@ private fun StatusCard(
     actions: HomeActions,
 ) {
     val ksuActive = state.ksuVersion != null
-    val onClick = {
+    val onInactiveClick = {
         if (!state.isLateLoadMode) {
             actions.onInstallClick()
         }
     }
     if (ksuActive && state.homeLayout == HomeLayout.IMMERSIVE) {
-        ImmersiveStatusCardMaterial(state = state, onClick = onClick)
+        ImmersiveStatusCardMaterial(state = state)
     } else if (ksuActive) {
-        ActiveStatusCard(state = state, onClick = onClick)
+        ActiveStatusCard(state = state)
     } else {
         InactiveStatusCard(
             state = state,
             actions = actions,
             notInstalled = state.kernelVersion.isSupported(),
-            onClick = onClick,
+            onClick = onInactiveClick,
         )
     }
 }
@@ -398,7 +398,6 @@ private fun StatusCard(
 @Composable
 private fun ActiveStatusCard(
     state: HomeUiState,
-    onClick: () -> Unit,
 ) {
     val containerColor = backgroundAwareColor(MaterialTheme.colorScheme.primary)
     val contentColor = MaterialTheme.colorScheme.onPrimary
@@ -461,7 +460,6 @@ private fun ActiveStatusCard(
             color = if (hasCardImage) Color.Transparent else containerColor,
             contentColor = contentColor,
             shape = HeroShape,
-            onClick = onClick,
         ) {
         BoxWithConstraints(
             modifier = if (hideCardDecoration) {

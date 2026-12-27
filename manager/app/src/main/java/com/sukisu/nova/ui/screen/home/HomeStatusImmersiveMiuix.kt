@@ -56,7 +56,6 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 @Composable
 fun ImmersiveStatusCardMiuix(
     state: HomeUiState,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scale = HomeStatusStyle.coerceScale(state.homeStatusScale)
@@ -88,7 +87,6 @@ fun ImmersiveStatusCardMiuix(
     val mode = state.workingModeLabel
     val version = state.workingVersionLabel
     val meta = if (mode.isBlank()) version else "$mode · $version"
-    val clickEnabled = !state.isLateLoadMode
     val bannerShape = RoundedCornerShape(HomeStatusStyle.BannerCorner)
     val banner = state.homeCardImageStyle == HomeCardImageStyle.BANNER && showImage
 
@@ -117,9 +115,6 @@ fun ImmersiveStatusCardMiuix(
                     ),
                     contentColor = colorScheme.onSurface,
                 ),
-                pressFeedbackType = PressFeedbackType.Sink,
-                showIndication = clickEnabled,
-                onClick = if (clickEnabled) onClick else null,
             ) {
                 Row(
                     modifier = Modifier
@@ -180,7 +175,6 @@ fun ImmersiveStatusCardMiuix(
                     .clip(bannerShape)
                     .background(colorScheme.surfaceContainer)
                     .border(1.dp, borderColor, bannerShape)
-                    .clickable(enabled = clickEnabled, onClick = onClick)
             ) {
                 if (hasDynamicCard) {
                     key(state.dynamicHomeCardPath, state.dynamicHomeCardUpdatedAt) {

@@ -433,7 +433,7 @@ private fun StatusCard(
     state: HomeUiState,
     actions: HomeActions,
 ) {
-    val onClick = {
+    val onInactiveClick = {
         if (!state.isLateLoadMode) {
             actions.onInstallClick()
         }
@@ -441,15 +441,14 @@ private fun StatusCard(
     when {
         state.ksuVersion != null && state.homeLayout == HomeLayout.IMMERSIVE -> ImmersiveStatusCardMiuix(
             state = state,
-            onClick = onClick,
         )
 
-        state.ksuVersion != null -> ActiveStatusCard(state = state, onClick = onClick)
+        state.ksuVersion != null -> ActiveStatusCard(state = state)
         else -> InactiveStatusCard(
             state = state,
             actions = actions,
             notInstalled = state.kernelVersion.isSupported(),
-            onClick = onClick,
+            onClick = onInactiveClick,
         )
     }
 }
@@ -457,7 +456,6 @@ private fun StatusCard(
 @Composable
 private fun ActiveStatusCard(
     state: HomeUiState,
-    onClick: () -> Unit,
 ) {
     val isDark = isInDarkTheme()
     val accentColor = if (isDynamicColor) colorScheme.primary else Color(0xFF36D167)
@@ -544,9 +542,6 @@ private fun ActiveStatusCard(
                     )
                 }
             ),
-            onClick = onClick,
-            showIndication = !state.isLateLoadMode,
-            pressFeedbackType = PressFeedbackType.Tilt
         ) {
         BoxWithConstraints {
             if (!(hasCardImage && state.hideHomeCardDecoration)) {

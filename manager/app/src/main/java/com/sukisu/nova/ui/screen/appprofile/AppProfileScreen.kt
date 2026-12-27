@@ -45,6 +45,7 @@ fun AppProfileScreen(uid: Int) {
     val uiMode = LocalUiMode.current
     val navigator = LocalNavigator.current
     val context = LocalContext.current
+    val isLegacyKernel = Natives.isLegacyKernel
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val viewModel: SuperUserViewModel = viewModel()
@@ -102,8 +103,8 @@ fun AppProfileScreen(uid: Int) {
         mutableStateOf(initialProfile)
     }
 
-    LaunchedEffect(uid, packageName, primaryAppInfo.special) {
-        if (profile.allowSu && !primaryAppInfo.special && profile.rules.isEmpty()) {
+    LaunchedEffect(uid, packageName, primaryAppInfo.special, isLegacyKernel) {
+        if (!isLegacyKernel && profile.allowSu && !primaryAppInfo.special && profile.rules.isEmpty()) {
             val rules = withContext(Dispatchers.IO) { getSepolicy(packageName) }
             if (rules.isNotEmpty()) {
                 profile = profile.copy(rules = rules)
@@ -128,7 +129,8 @@ fun AppProfileScreen(uid: Int) {
     var temporaryEnabled by rememberSaveable(uid) { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     LaunchedEffect(uid) {
-        temporaryEnabled = TemporaryRoot.status(uid) in listOf("timed", "boot")
+        temporaryEnabled = if (isLegacyKernel) false else TemporaryRoot.status(uid) in listOf("timed", "boot")
+        if (isLegacyKernel) return@LaunchedEffect
         while (true) {
             delay(1000.milliseconds)
             if (!saving && profile.allowSu) {
@@ -160,7 +162,7 @@ fun AppProfileScreen(uid: Int) {
                         showMessage(suNotAllowed)
                         return@launch
                     }
-                    if (!profileToSave.rootUseDefault && profileToSave.rules.isNotEmpty()
+                    if (!isLegacyKernel && !profileToSave.rootUseDefault && profileToSave.rules.isNotEmpty()
                         && !primaryAppInfo.special
                         && !withContext(Dispatchers.IO) { setSepolicy(profileToSave.name, profileToSave.rules) }) {
                         showMessage(failToUpdateSepolicy)

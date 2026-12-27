@@ -54,7 +54,6 @@ import java.io.File
 @Composable
 fun ImmersiveStatusCardMaterial(
     state: HomeUiState,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scale = HomeStatusStyle.coerceScale(state.homeStatusScale)
@@ -86,7 +85,6 @@ fun ImmersiveStatusCardMaterial(
     val mode = state.workingModeLabel
     val version = state.workingVersionLabel
     val meta = if (mode.isBlank()) version else "$mode · $version"
-    val clickEnabled = !state.isLateLoadMode
     val bannerShape = RoundedCornerShape(HomeStatusStyle.BannerCorner)
     val banner = state.homeCardImageStyle == HomeCardImageStyle.BANNER && showImage
 
@@ -106,8 +104,6 @@ fun ImmersiveStatusCardMaterial(
                 color = colors.surfaceContainer.copy(alpha = if (hasBackground) 0.9f else 1f),
                 contentColor = colors.onSurface,
                 border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.18f)),
-                enabled = clickEnabled,
-                onClick = onClick,
             ) {
                 Row(
                     modifier = Modifier
@@ -168,7 +164,6 @@ fun ImmersiveStatusCardMaterial(
                     .clip(bannerShape)
                     .background(colors.surfaceContainer)
                     .border(1.dp, borderColor, bannerShape)
-                    .clickable(enabled = clickEnabled, onClick = onClick)
             ) {
                 if (hasDynamicCard) {
                     key(state.dynamicHomeCardPath, state.dynamicHomeCardUpdatedAt) {

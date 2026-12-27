@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -12,6 +14,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.topjohnwu.superuser.Shell
 import com.topjohnwu.superuser.ipc.RootService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +25,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.sukisu.zako.IKsuInterface
 import com.sukisu.nova.Natives
 import com.sukisu.nova.data.model.AppInfo
@@ -39,6 +43,7 @@ class SuperUserRepositoryImpl : SuperUserRepository {
 
     companion object {
         private const val TAG = "SuperUserRepository"
+        private const val KSU_SERVICE_TIMEOUT_MS = 12_000L
         private val scanMutex = Mutex()
         private val packageGeneration = MutableStateFlow(0L)
         private var cachedScan: AppScan? = null
@@ -58,9 +63,6 @@ class SuperUserRepositoryImpl : SuperUserRepository {
     )
 
     override suspend fun getAppList(force: Boolean): Result<AppList> = withContext(Dispatchers.IO) {
-        if (!KsuCli.SHELL.isRoot) {
-            return@withContext Result.failure(IllegalStateException("Root access is required"))
-        }
         scanMutex.withLock {
             val generation = packageGeneration.value
             val locales = ksuApp.resources.configuration.locales.toLanguageTags() + ":" + Locale.getDefault().toLanguageTag()
@@ -78,90 +80,112 @@ class SuperUserRepositoryImpl : SuperUserRepository {
 
     private suspend fun scanAppList(): Result<AppList> = withContext(Dispatchers.IO) {
         runCatching {
-            if (!KsuCli.SHELL.isRoot) {
-                return@withContext Result.failure(
-                    IllegalStateException("Root access is required")
-                )
-            }
-
-            val result = connectKsuService {
-                Log.w(TAG, "KsuService disconnected")
-            }
-
-            var currentBinder = result.first
-            var currentConnection = result.second
-
             try {
-                suspend fun reconnect(): IKsuInterface {
-                    withContext(Dispatchers.Main) {
-                        RootService.unbind(currentConnection)
-                    }
-                    val retry = connectKsuService { Log.w(TAG, "KsuService disconnected") }
-                    currentBinder = retry.first
-                    currentConnection = retry.second
-                    return IKsuInterface.Stub.asInterface(currentBinder)
-                }
-
-                val pm = ksuApp.packageManager
-                val start = SystemClock.elapsedRealtime()
-
-                var iface = IKsuInterface.Stub.asInterface(currentBinder)
-                val idsArray = try {
-                    iface.userIds
-                } catch (_: Exception) {
-                    iface = reconnect()
-                    iface.userIds
-                }
-
-                val slice = try {
-                    iface.getPackages(0)
-                } catch (_: Exception) {
-                    iface = reconnect()
-                    iface.getPackages(0)
-                }
-
-                val webUIPackages = mutableListOf<InstalledPackage>()
-                val suApps = mutableListOf<AppInfo>()
-                for (pkg in slice.list) {
-                    val app = pkg.applicationInfo ?: continue
-                    val hasCode = (app.flags and ApplicationInfo.FLAG_HAS_CODE) != 0
-                    if (!hasCode && app.isResourceOverlay) continue
-
-                    val installed = InstalledPackage(pkg, app, pm)
-                    webUIPackages += installed
-
-                    if (!hasCode || app.uid == WEBVIEW_ZYGOTE_UID) continue
-                    suApps += AppInfo(
-                        label = installed.label,
-                        packageInfo = pkg,
-                        profile = Natives.getAppProfile(pkg.packageName, app.uid),
-                    )
-                }
-
-                // WebView Zygote is a single system UID, not a per-user package. Reuse the system icon.
-                val systemInfo = ApplicationInfo(pm.getApplicationInfo("android", 0)).apply {
-                    uid = WEBVIEW_ZYGOTE_UID
-                }
-                val placeholder = PackageInfo().apply {
-                    packageName = ""
-                    applicationInfo = systemInfo
-                }
-                suApps += AppInfo(
-                    label = "WebView Zygote",
-                    packageInfo = placeholder,
-                    profile = Natives.getAppProfile(WEBVIEW_ZYGOTE_PROFILE_KEY, WEBVIEW_ZYGOTE_UID),
-                    profileKey = WEBVIEW_ZYGOTE_PROFILE_KEY,
-                    special = true,
-                )
-
-                Log.i(TAG, "load cost: ${SystemClock.elapsedRealtime() - start}")
-                AppList(webUIPackages, suApps, idsArray.toList())
-            } finally {
-                withContext(NonCancellable + Dispatchers.Main) {
-                    RootService.unbind(currentConnection)
-                }
+                scanWithKsuService()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (!Natives.isLegacyKernel) throw e
+                Log.w(TAG, "KsuService scan failed on legacy kernel; using PackageManager", e)
+                scanWithPackageManager()
             }
         }
+    }
+
+    private suspend fun scanWithKsuService(): AppList {
+        check(KsuCli.SHELL.isRoot) { "Root access is required" }
+        val initial = withTimeoutOrNull(KSU_SERVICE_TIMEOUT_MS) {
+            connectKsuService { Log.w(TAG, "KsuService disconnected") }
+        } ?: throw IllegalStateException("KsuService connection timed out")
+        val (initialBinder, initialConnection) = initial
+        var currentBinder = initialBinder
+        var currentConnection = initialConnection
+        try {
+            suspend fun reconnect(): IKsuInterface {
+                withContext(Dispatchers.Main) { RootService.unbind(currentConnection) }
+                val retry = withTimeoutOrNull(KSU_SERVICE_TIMEOUT_MS) {
+                    connectKsuService { Log.w(TAG, "KsuService disconnected") }
+                } ?: throw IllegalStateException("KsuService reconnect timed out")
+                currentBinder = retry.first
+                currentConnection = retry.second
+                return IKsuInterface.Stub.asInterface(currentBinder)
+            }
+
+            val start = SystemClock.elapsedRealtime()
+            var iface = IKsuInterface.Stub.asInterface(currentBinder)
+            val idsArray = try {
+                iface.userIds
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                iface = reconnect()
+                iface.userIds
+            }
+            val slice = try {
+                iface.getPackages(0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                iface = reconnect()
+                iface.getPackages(0)
+            }
+            val appList = buildAppList(slice.list, idsArray.toList())
+            Log.i(TAG, "load cost: ${SystemClock.elapsedRealtime() - start}")
+            return appList
+        } finally {
+            withContext(NonCancellable + Dispatchers.Main) {
+                RootService.unbind(currentConnection)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun scanWithPackageManager(): AppList {
+        val pm = ksuApp.packageManager
+        val packages = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0))
+        } else {
+            pm.getInstalledPackages(0)
+        }
+        return buildAppList(packages, listOf(0))
+    }
+
+    private fun buildAppList(packages: List<PackageInfo>, userIds: List<Int>): AppList {
+        val pm = ksuApp.packageManager
+        val webUIPackages = mutableListOf<InstalledPackage>()
+        val suApps = mutableListOf<AppInfo>()
+        for (pkg in packages) {
+            val app = pkg.applicationInfo ?: continue
+            val hasCode = (app.flags and ApplicationInfo.FLAG_HAS_CODE) != 0
+            if (!hasCode && app.isResourceOverlay) continue
+
+            val installed = InstalledPackage(pkg, app, pm)
+            webUIPackages += installed
+
+            if (!hasCode || app.uid == WEBVIEW_ZYGOTE_UID) continue
+            suApps += AppInfo(
+                label = installed.label,
+                packageInfo = pkg,
+                profile = Natives.getAppProfile(pkg.packageName, app.uid),
+            )
+        }
+
+        // WebView Zygote is a single system UID, not a per-user package. Reuse the system icon.
+        val systemInfo = ApplicationInfo(pm.getApplicationInfo("android", 0)).apply {
+            uid = WEBVIEW_ZYGOTE_UID
+        }
+        val placeholder = PackageInfo().apply {
+            packageName = ""
+            applicationInfo = systemInfo
+        }
+        suApps += AppInfo(
+            label = "WebView Zygote",
+            packageInfo = placeholder,
+            profile = Natives.getAppProfile(WEBVIEW_ZYGOTE_PROFILE_KEY, WEBVIEW_ZYGOTE_UID),
+            profileKey = WEBVIEW_ZYGOTE_PROFILE_KEY,
+            special = true,
+        )
+        return AppList(webUIPackages, suApps, userIds)
     }
 
     override suspend fun refreshProfiles(currentApps: List<AppInfo>): Result<List<AppInfo>> = withContext(Dispatchers.IO) {

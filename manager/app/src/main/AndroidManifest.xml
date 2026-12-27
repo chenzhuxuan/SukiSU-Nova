@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Root managers must show every installed app in the Superuser list. -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <!-- Android 17 blocks LAN access for targetSdk 37+ until the user grants
          the Nearby devices runtime permission; the assistant also talks to
          local inference servers, including loopback servers in other apps. -->

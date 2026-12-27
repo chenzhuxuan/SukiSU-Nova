@@ -32,7 +32,11 @@ object TemporaryRoot {
         context.getSharedPreferences(PREFS, 0).edit { putInt("minutes", minutes) }
     }
 
+    private fun isLegacyKernelUapi(): Boolean =
+        runCatching { Natives.kernelUAPIVersion == 0 }.getOrDefault(false)
+
     suspend fun status(uid: Int): String = withContext(Dispatchers.IO) {
+        if (isLegacyKernelUapi()) return@withContext "unknown"
         val result = getRootShell().newJob()
             .add("'${getKsuDaemonPath()}' temporary-root status $uid").exec()
         if (result.isSuccess) result.out.lastOrNull()?.trim() ?: "unknown" else "unknown"
@@ -45,6 +49,13 @@ object TemporaryRoot {
         updateLease: Boolean,
         seconds: Long?,
     ): Boolean = withContext(Dispatchers.IO) {
+        if (isLegacyKernelUapi()) {
+            // Legacy KernelSU userspace has no temporary-root command and no
+            // lease tracking. Permanent grants/revocations still use the
+            // app-profile ioctl directly.
+            if (seconds != null) return@withContext false
+            return@withContext Natives.setAppProfile(profile)
+        }
         fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
         val mode = if (!updateLease) "keep" else seconds?.toString() ?: "permanent"
         val json = profileJson.encodeToString(Natives.Profile.serializer(), profile)
@@ -57,6 +68,7 @@ object TemporaryRoot {
 
 @Composable
 fun TemporaryRootPreferences() {
+    if (isLegacyKernelUapi()) return
     val context = LocalContext.current
     var minutes by remember { mutableIntStateOf(TemporaryRoot.defaultMinutes(context)) }
     val durations = (listOf(5, 10, 30, 60) + minutes).distinct().sorted()
@@ -115,6 +127,7 @@ internal fun temporaryRootOptions(includePermanent: Boolean): List<RootGrantOpti
 
 @Composable
 fun TemporaryRootControls(enabled: Boolean, granted: Boolean, onEnabledChange: (Boolean) -> Unit, onChoose: (Long?) -> Unit) {
+    if (isLegacyKernelUapi()) return
     val options = temporaryRootOptions(includePermanent = false)
     when (LocalUiMode.current) {
         UiMode.Miuix -> TemporaryRootControlsMiuix(enabled, granted, options, onEnabledChange, onChoose)

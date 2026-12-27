@@ -190,9 +190,19 @@ object Natives {
 
     fun isFullFeatured(): Boolean {
         val kernelFullVersion = getFullVersion()
-        return (kernelFullVersion != null && isVersionLessThan(kernelFullVersion, MINIMAL_SUPPORTED_KERNEL_FULL)) ||
-                (isManager && (kernelUAPIVersion == 0 || kernelUAPIVersion == managerUAPIVersion) && rootAvailable()) ||
-                isPreviewMode()
+        if (kernelFullVersion != null && isVersionLessThan(kernelFullVersion, MINIMAL_SUPPORTED_KERNEL_FULL)) {
+            return true
+        }
+        if (isManager) {
+            // Legacy KernelSU kernels report UAPI 0 and do not expose the
+            // SukiSU extension supercalls. Do not hide the Superuser/Module
+            // tabs just because the libsu root-shell probe failed: a crowned
+            // manager is allowed to use su (the grant itself is checked by
+            // the kernel when the shell is started).
+            if (kernelUAPIVersion == 0) return true
+            if (kernelUAPIVersion == managerUAPIVersion && rootAvailable()) return true
+        }
+        return isPreviewMode()
     }
 
     @Keep

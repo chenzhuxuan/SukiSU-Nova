@@ -98,28 +98,35 @@ fun Uri.getFileName(context: Context): String? = runCatching {
     }
 }.getOrNull()
 
+private fun tryBuildRootShell(builder: Shell.Builder, vararg command: String): Shell? {
+    return try {
+        val shell = builder.build(*command)
+        if (shell.isRoot) {
+            shell
+        } else {
+            shell.close()
+            null
+        }
+    } catch (e: Throwable) {
+        Log.w(TAG, "root shell failed: ${command.firstOrNull()}", e)
+        null
+    }
+}
+
 fun createRootShell(globalMnt: Boolean = false): Shell {
     Shell.enableVerboseLogging = BuildConfig.DEBUG
     val builder = Shell.Builder.create()
-    return try {
-        if (globalMnt) {
-            builder.build(getKsuDaemonPath(), "debug", "su", "-g")
-        } else {
-            builder.build(getKsuDaemonPath(), "debug", "su")
-        }
-    } catch (e: Throwable) {
-        Log.w(TAG, "ksu failed: ", e)
-        try {
-            if (globalMnt) {
-                builder.build("su", "-mm")
-            } else {
-                builder.build("su")
-            }
-        } catch (e: Throwable) {
-            Log.e(TAG, "su failed: ", e)
-            builder.build("sh")
-        }
+    val daemon = getKsuDaemonPath()
+    val candidates = if (globalMnt) {
+        arrayOf(arrayOf(daemon, "debug", "su", "-g"), arrayOf("su", "-mm"))
+    } else {
+        arrayOf(arrayOf(daemon, "debug", "su"), arrayOf("su"))
     }
+    for (candidate in candidates) {
+        tryBuildRootShell(builder, *candidate)?.let { return it }
+    }
+    Log.e(TAG, "su failed: no root shell available")
+    return builder.build("sh")
 }
 
 fun execKsud(args: String, newShell: Boolean = false, globalMnt: Boolean = false): Boolean {
@@ -755,11 +762,16 @@ fun hasMagisk(): Boolean {
 }
 
 suspend fun isSepolicyValid(rules: String): Boolean = withContext(Dispatchers.IO) {
+    if (isLegacyKernelUapi()) return@withContext rules.isBlank()
     val shell = getRootShell()
     shell.newJob().add("${getKsuDaemonPath()} sepolicy check ${rules.shellQuote()}").exec().isSuccess
 }
 
 fun getSepolicy(pkg: String): String {
+    // Per-app SELinux rules and profile templates are SukiSU extensions that
+    // the legacy KernelSU ksud does not implement. Returning empty keeps the
+    // profile editor from treating a command error as rule text.
+    if (isLegacyKernelUapi()) return ""
     val shell = getRootShell()
     val result =
         shell.newJob().add("${getKsuDaemonPath()} profile get-sepolicy ${pkg.shellQuote()}").to(ArrayList(), null)
@@ -769,6 +781,7 @@ fun getSepolicy(pkg: String): String {
 }
 
 fun setSepolicy(pkg: String, rules: String): Boolean {
+    if (isLegacyKernelUapi()) return rules.isBlank()
     val shell = getRootShell()
     val result = shell.newJob().add("${getKsuDaemonPath()} profile set-sepolicy ${pkg.shellQuote()} ${rules.shellQuote()}")
         .to(ArrayList(), null).exec()
@@ -777,18 +790,21 @@ fun setSepolicy(pkg: String, rules: String): Boolean {
 }
 
 fun listAppProfileTemplates(): List<String> {
+    if (isLegacyKernelUapi()) return emptyList()
     val shell = getRootShell()
     return shell.newJob().add("${getKsuDaemonPath()} profile list-templates").to(ArrayList(), null)
         .exec().out
 }
 
 fun getAppProfileTemplate(id: String): String {
+    if (isLegacyKernelUapi()) return ""
     val shell = getRootShell()
     return shell.newJob().add("${getKsuDaemonPath()} profile get-template ${id.shellQuote()}")
         .to(ArrayList(), null).exec().out.joinToString("\n")
 }
 
 fun setAppProfileTemplate(id: String, template: String): Boolean {
+    if (isLegacyKernelUapi()) return false
     val shell = getRootShell()
     val cmd = """${getKsuDaemonPath()} profile set-template ${id.shellQuote()} ${template.shellQuote()}"""
     return shell.newJob().add(cmd)
@@ -796,6 +812,7 @@ fun setAppProfileTemplate(id: String, template: String): Boolean {
 }
 
 fun deleteAppProfileTemplate(id: String): Boolean {
+    if (isLegacyKernelUapi()) return false
     val shell = getRootShell()
     return shell.newJob().add("${getKsuDaemonPath()} profile delete-template ${id.shellQuote()}")
         .to(ArrayList(), null).exec().isSuccess
