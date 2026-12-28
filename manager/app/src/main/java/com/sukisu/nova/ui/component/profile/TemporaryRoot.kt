@@ -22,6 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.core.content.edit
 
+private fun isLegacyKernelUapi(): Boolean =
+    runCatching { Natives.kernelUAPIVersion == 0 }.getOrDefault(false)
+
 object TemporaryRoot {
     private const val PREFS = "temporary_root"
     private val profileJson = kotlinx.serialization.json.Json { encodeDefaults = true }
@@ -31,9 +34,6 @@ object TemporaryRoot {
     fun setDefaultMinutes(context: android.content.Context, minutes: Int) {
         context.getSharedPreferences(PREFS, 0).edit { putInt("minutes", minutes) }
     }
-
-    private fun isLegacyKernelUapi(): Boolean =
-        runCatching { Natives.kernelUAPIVersion == 0 }.getOrDefault(false)
 
     suspend fun status(uid: Int): String = withContext(Dispatchers.IO) {
         if (isLegacyKernelUapi()) return@withContext "unknown"
